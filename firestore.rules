@@ -3,7 +3,16 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function isAdmin() {
       return request.auth != null
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
         && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    function bookingPath(bookingId) {
+      return /databases/$(database)/documents/bookings/$(bookingId);
+    }
+
+    function slotPath(slotId) {
+      return /databases/$(database)/documents/slots/$(slotId);
     }
 
     match /admins/{userId} {
@@ -13,9 +22,13 @@ service cloud.firestore {
 
     match /slots/{slotId} {
       allow read: if request.auth != null;
+      // Each slot must belong to a booking written in the same transaction (or already saved).
       allow create: if request.auth != null
-        && request.resource.data.ownerUid == request.auth.uid
-        && request.resource.data.keys().hasOnly(['bookingId', 'ownerUid', 'date', 'time']);
+        && request.resource.data.keys().hasOnly(['bookingId', 'ownerUid', 'date', 'time'])
+        && slotId == request.resource.data.date + '_' + request.resource.data.time
+        && existsAfter(bookingPath(request.resource.data.bookingId))
+        && getAfter(bookingPath(request.resource.data.bookingId)).data.userId == request.resource.data.ownerUid
+        && (request.resource.data.ownerUid == request.auth.uid || isAdmin());
       allow update: if false;
       allow delete: if request.auth != null
         && (resource.data.ownerUid == request.auth.uid || isAdmin());
@@ -24,13 +37,24 @@ service cloud.firestore {
     match /bookings/{bookingId} {
       allow read: if request.auth != null
         && (request.auth.uid == resource.data.userId || isAdmin());
+      // A booking is only valid if its starting slot is reserved in the same transaction.
       allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly([
+          'userId', 'user', 'name', 'phone', 'serviceId', 'serviceName',
+          'price', 'duration', 'date', 'time', 'status', 'createdAt'
+        ])
         && request.resource.data.userId == request.auth.uid
-        && request.resource.data.status == 'confirmada';
+        && request.resource.data.status == 'confirmada'
+        && existsAfter(slotPath(request.resource.data.date + '_' + request.resource.data.time))
+        && getAfter(slotPath(request.resource.data.date + '_' + request.resource.data.time)).data.bookingId == bookingId;
+      // Only the status can change: clients may cancel, the owner may set any status.
       allow update: if request.auth != null
-        && (request.auth.uid == resource.data.userId || isAdmin());
-      allow delete: if request.auth != null
-        && (request.auth.uid == resource.data.userId || isAdmin());
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && (
+          (request.auth.uid == resource.data.userId && request.resource.data.status == 'cancelada')
+          || (isAdmin() && request.resource.data.status in ['confirmada', 'realizada', 'cancelada'])
+        );
+      allow delete: if isAdmin();
     }
   }
 }

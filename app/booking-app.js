@@ -341,7 +341,7 @@ export default function BookingApp() {
           return;
         }
 
-        if (status === "confirmada" && currentBooking.status === "cancelada") {
+        if (currentBooking.status === "cancelada") {
           if (slotSnapshots.some((slotSnapshot) => slotSnapshot.exists())) {
             throw new Error("slot-taken");
           }
@@ -378,7 +378,8 @@ export default function BookingApp() {
       return;
     }
 
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     const name = String(form.get("name") || "").trim();
     const phone = String(form.get("phone") || "").trim();
     const date = bookingDate;
@@ -433,7 +434,7 @@ export default function BookingApp() {
       return;
     }
 
-    event.currentTarget.reset();
+    formElement.reset();
     setBookingServiceId("");
     setBookingDate("");
     setBookingTime("");
@@ -484,7 +485,7 @@ export default function BookingApp() {
   };
 
   const myBookings = bookings
-    .filter((booking) => booking.user === user?.email)
+    .filter((booking) => booking.userId === user?.uid)
     .sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`));
   const revenue = bookings
     .filter((booking) => booking.status !== "cancelada")
