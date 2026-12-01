@@ -5,6 +5,12 @@ import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from
 import { collection, doc, getDoc, onSnapshot, query, runTransaction, where } from "firebase/firestore";
 import { auth, db } from "./firebase";
 
+// Cuentas de Google de la dueña. Debe coincidir con la lista de firestore.rules.
+const OWNER_EMAILS = [
+  "josefinadelallana24@gmail.com",
+  "delallanabarberenajosefina@colegiomanoamiga.edu.ar",
+];
+
 const STORAGE = {
   services: "vn_services",
 };
@@ -218,12 +224,16 @@ export default function BookingApp() {
         setBookings([]);
         return;
       }
-      let role = "client";
-      try {
-        const adminProfile = await getDoc(doc(db, "admins", firebaseUser.uid));
-        if (adminProfile.exists() && adminProfile.data().role === "admin") role = "admin";
-      } catch {
-        // Without access to the admin profile the account keeps the client role.
+      // La dueña se reconoce por su mail de Google (también validado en firestore.rules)
+      // o por un documento admins/{uid} con role "admin".
+      let role = OWNER_EMAILS.includes(firebaseUser.email?.toLowerCase()) ? "admin" : "client";
+      if (role !== "admin") {
+        try {
+          const adminProfile = await getDoc(doc(db, "admins", firebaseUser.uid));
+          if (adminProfile.exists() && adminProfile.data().role === "admin") role = "admin";
+        } catch {
+          // Without access to the admin profile the account keeps the client role.
+        }
       }
       setUser({
         name: firebaseUser.displayName || firebaseUser.email,

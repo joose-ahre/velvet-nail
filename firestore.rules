@@ -1,10 +1,22 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Cuentas de Google de la dueña. Debe coincidir con OWNER_EMAILS en app/booking-app.js.
+    function isOwnerEmail() {
+      return request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in [
+          'josefinadelallana24@gmail.com',
+          'delallanabarberenajosefina@colegiomanoamiga.edu.ar'
+        ];
+    }
+
     function isAdmin() {
       return request.auth != null
-        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'admin';
+        && (
+          isOwnerEmail()
+          || (exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+            && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'admin')
+        );
     }
 
     function bookingPath(bookingId) {
