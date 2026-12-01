@@ -226,7 +226,11 @@ export default function BookingApp() {
       }
       // La dueña se reconoce por su mail de Google (también validado en firestore.rules)
       // o por un documento admins/{uid} con role "admin".
-      let role = OWNER_EMAILS.includes(firebaseUser.email?.toLowerCase()) ? "admin" : "client";
+      const emails = [firebaseUser.email, ...firebaseUser.providerData.map((profile) => profile.email)]
+        .filter(Boolean)
+        .map((email) => email.trim().toLowerCase());
+      const email = emails[0] || "";
+      let role = emails.some((item) => OWNER_EMAILS.includes(item)) ? "admin" : "client";
       if (role !== "admin") {
         try {
           const adminProfile = await getDoc(doc(db, "admins", firebaseUser.uid));
@@ -236,17 +240,21 @@ export default function BookingApp() {
         }
       }
       setUser({
-        name: firebaseUser.displayName || firebaseUser.email,
-        email: firebaseUser.email.toLowerCase(),
+        name: firebaseUser.displayName || email,
+        email,
         phone: "",
         role,
         uid: firebaseUser.uid,
       });
 
+      // Al iniciar sesión, cada una va a su sección; al recargar con la sesión abierta,
+      // la dueña también vuelve directo a su panel.
       if (loginRequested.current) {
         loginRequested.current = false;
         setView(role === "admin" ? "admin" : "client");
         setScrollTarget(role === "admin" ? "admin" : "turnos");
+      } else if (role === "admin") {
+        setView("admin");
       }
     });
     return unsubscribe;
@@ -455,7 +463,10 @@ export default function BookingApp() {
     setAuthError("");
     loginRequested.current = true;
     try {
-      await signInWithPopup(auth, new GoogleAuthProvider());
+      const provider = new GoogleAuthProvider();
+      // Siempre preguntar la cuenta, para no entrar sin querer con otro mail de Google.
+      provider.setCustomParameters({ prompt: "select_account" });
+      await signInWithPopup(auth, provider);
       setBookingError("");
       setModal(false);
     } catch (error) {
@@ -529,7 +540,7 @@ export default function BookingApp() {
             </button>
             {user ? (
               <div className="user-badge">
-                <span>{user.name}</span>
+                <span title={user.email}>{user.name}{isAdmin ? " · Dueña" : ""}</span>
                 <button
                   className="btn-ghost small"
                   onClick={async () => {
